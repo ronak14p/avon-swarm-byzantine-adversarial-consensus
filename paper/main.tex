@@ -1,0 +1,417 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=1in,top=.93in,bottom=.96in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,booktabs,graphicx,xcolor,hyperref}
+\definecolor{ink}{RGB}{21,55,79}
+\definecolor{teal}{RGB}{0,103,98}
+\hypersetup{pdfauthor={Ronak Patel (Avon Labs)}, pdftitle={Training from Zero under Byzantine Faults: Honest Averages and Robust Gossip},colorlinks=true,linkcolor=teal,citecolor=teal,urlcolor=teal}
+\newtheorem{thm}{Theorem}
+\newtheorem{lem}[thm]{Lemma}
+\newtheorem{prop}[thm]{Proposition}
+\newcommand{\E}{\mathbb E}
+\newcommand{\R}{\mathbb R}
+\newcommand{\norm}[1]{\lVert #1\rVert}
+\newcommand{\sq}[1]{\norm{#1}^2}
+\newcommand{\TM}{\operatorname{TM}}
+\newcommand{\Var}{\operatorname{Var}}
+\newcommand{\avg}{\operatorname{avg}}
+\newcommand{\clip}{\operatorname{Clip}}
+\newcommand{\head}[1]{\par\medskip\noindent\textbf{\color{ink}#1}\enspace}
+\newcommand{\page}[1]{\clearpage\section{#1}}
+\newcommand{\refurl}[2]{\href{#1}{#2}}
+\setlength{\parskip}{3pt}
+\setlength{\parindent}{1em}
+\setlength{\emergencystretch}{1.4em}
+\raggedbottom
+\begin{document}
+\noindent{\color{teal}\small\bfseries DISTRIBUTED OPTIMIZATION \hfill RESEARCH ARTICLE}
+\par\noindent{\color{teal}\rule{\linewidth}{1pt}}
+\begin{flushleft}
+{\color{ink}\LARGE\bfseries Training from Zero under Byzantine Faults\\[5pt]
+Honest Averages and Robust Gossip\par}
+\vspace{10pt}
+{\large\bfseries Ronak Patel}\\[2pt]
+Avon Labs \enspace $\cdot$ \enspace \href{mailto:ronak@avonlabs.com}{ronak@avonlabs.com}
+\end{flushleft}
+\begin{abstract}
+A swarm may hide disagreements that cancel exactly at the average of its honest models. This invalidates a direct transfer of the usual common-output impossibility proof. For an unknown set of at most $f<N/2$ faults, we bound the worst expected squared gradient at this average below by $f(N-f)\zeta^2/(8N^2)$, even with unbounded disagreement and deterministic convex losses. A second construction handles exactly $f\ge2$ faults. For a common output the sharp ambiguity constant is $f/(N-2f)$. We distinguish local replacement breakdown, consensus and optimization. We derive an exact honest-graph criterion for a self-retaining trimmed update, then use a variance identity to control its mean drift and that of a rank-based clipping rule. A finite-time nonconvex bound separates geometric noise attenuation from tracking delay. Experiments on synthetic nonlinear regression illustrate the gap between surviving a large attack and recovering the honest mean.
+\end{abstract}
+
+\section{Which model is being evaluated?}
+Suppose every participant returns the minimizer of its own unit-curvature quadratic. Without exchanging a single message the honest average is then exactly optimal for the honest objective. No individual participant need know this point. Conversely, requiring a single answer for two indistinguishable memberships can force a positive error on precisely these quadratics.
+
+This distinction matters for decentralized training. A common iterate, a random honest iterate and an average taken by an evaluator with knowledge of membership are three different statistics. We study the last one directly. The lower bounds hold even for protocols that exploit labels, private randomness and arbitrary internal state. They do not rely on a linear span restriction.
+
+The upper bound uses a single local communication step per gradient batch. For a well-mixed graph, a small local fault budget and a sufficiently small step, the leading adversarial terms scale as that budget fraction times the sum of gradient heterogeneity and filtered noise variance. We give the graph and step costs explicitly. No uniform reduction by momentum is claimed for deterministic bias.
+
+\page{Model and relation to earlier work}
+An undirected graph on $N$ fixed identities carries synchronous messages. Up to $f$ identities may collude, see current honest proposals and send different finite vectors to different neighbors. Each incident identity has one slot. Missing messages can be replaced by the receiver's proposal. Let $H$ denote the fixed honest set, $h=|H|$, $\alpha=f/N$. A corrupted sender's arbitrary gradient or model is covered by this convention. Corruption inside an honest oracle violates the assumptions below unless that identity is reclassified.
+
+For $x\in\R^d$ let $F(x)=h^{-1}\sum_{i\in H} F_i(x)$ and assume
+\begin{align}
+ \norm{\nabla F_i(x)-\nabla F_i(y)}&\le L\norm{x-y},\qquad F_*= \inf_x F(x)>-\infty,\nonumber\\
+ h^{-1}\sum_{i\in H}\sq{\nabla F_i(x)-\nabla F(x)}&\le\zeta^2 \quad\text{for all }x .\label{model}
+\end{align}
+We take $L>0$. At round $t$, conditionally on the past and present honest iterates, $g_{it}=\nabla F_i(x_{it})+\xi_{it}$ with zero conditional noise mean and conditional second moment at most $\sigma^2/B$. This follows by averaging $B$ independent samples of variance at most $\sigma^2$. We assume conditional uncorrelatedness across honest nodes for the $1/h$ gain. All states and momentum buffers start at zero. The primary risk is
+\[
+ \E\sq{\nabla F(\bar x_t)},\qquad \bar x_t=h^{-1}\sum_{i\in H}x_{it}.
+\]
+The evaluator can compute $\bar x_t$ without making membership available to the protocol.
+
+\head{Statistical context.}
+Yin et al.~\cite{yin} studied median and trimmed procedures. El-Mhamdi et al.~\cite{bul} developed Bulyan against high-dimensional poisoning. Karimireddy et al.~\cite{hist,buck} analyzed clipping, worker momentum, bucketing and heterogeneity barriers. Farhadkhani et al.~\cite{mom} developed resilient averaging of momentums. Allouah et al.~\cite{mix} give a quadratic ambiguity argument and a lower bound on robustness coefficients. Bareilles~\cite{bare} explicitly reports exact trimmed-mean optimality, including overestimation. We include a direct proof to fix constants and make no priority claim for that result.
+
+\head{Network context.}
+LeBlanc et al.~\cite{rob} and Vaidya et al.~\cite{vaid} supply the graph and approximate-consensus background. He et al.~\cite{he} analyze ClippedGossip with a gap-dependent neighborhood of stationarity. Gaucher et al.~\cite{gau} relate robust gossip breakdown to graph spectra. Our analysis uses a reflected honest averaging matrix and charges the mean displacement to the variance dissipated by this matrix. The clipping center, rank and relaxation are specified below. The conclusions are specific to these choices.
+
+\page{The common-answer benchmark}
+Write $h_0=N-f$ and assume $1\le f<N/2$, $\zeta>0$ in the lower bounds. Fix any public output round. For randomized algorithms expectations include all tapes. In a minimax statement the supremum ranges over admissible losses, memberships and adversaries. There is no uniform bound on $F(0)-F_*$ unless explicitly imposed.
+
+\begin{thm}[Common output]\label{common}
+Suppose the answer is a common function of the observed transcript and randomness independent of the hidden membership, or all honest outputs agree almost surely. The worst expected squared gradient is at least
+\[
+                 \frac{f}{N-2f}\,\zeta^2.
+\]
+The constant is exact for one-shot mean recovery with full visibility and for the limiting deterministic common-iterate guarantee with common reports and bounded initial objective gap as specified below.
+\end{thm}
+\begin{proof}
+Partition the identities into a core of $N-2f$ and two wings of $f$ each. Give them scalar gradients $Lx$, $Lx-a$ and $Lx+a$, respectively, where
+\[
+ a=\frac{h_0\zeta}{\sqrt{f(N-2f)}}.
+\]
+These are derivatives of quadratics bounded below. Declare either wing faulty and have its members execute their assigned protocol honestly, drawing the prescribed private coins. Couple every tape to one all-following execution. By induction on rounds, each message is identical in both worlds, since the local inputs, histories and tapes match. The core is nonempty, so agreement also forces the same answer $Y$ in both worlds. Random simulation is admissible, or one may average over fixed adversarial tapes.
+
+Each honest gradient has population variance across identities $a^2 f(N-2f)/h_0^2=\zeta^2$. The two honest means are $Lx\pm af/h_0$. Averaging the two risks gives
+\[
+ \tfrac12\E[(LY-af/h_0)^2+(LY+af/h_0)^2]
+ =L^2\E Y^2+\frac{f}{N-2f}\zeta^2.
+\]
+At least one risk exceeds or equals their average. The midpoint attains equality on this pair. The identical calculation for the reported gradient values at zero lower-bounds every estimator of their honest mean.
+\end{proof}
+
+For full common reports, the trimmed rule in Theorem~\ref{trim} matches this one-shot bound. With exact gradients and a common step $x^+=x-u/L$, smoothness gives $F(x^+)\le F(x)-(\sq{\nabla F(x)}-\sq{u-\nabla F(x)})/(2L)$ by expansion. Summation yields the same floor plus $2L(F(0)-F_*)/T$ at a uniform round. The matching worst-case limit holds for a fixed gap cap at least $f\zeta^2/[2L(N-2f)]$, which includes both witnesses. Common reports require a stronger channel than equivocal gossip.
+
+\page{A lower bound without any agreement requirement}
+The common-answer argument cannot identify the two honest averages. Instead we use a relation between many averages in one coupled execution.
+
+\begin{thm}[Unknown count]\label{average}
+For any graph and any protocol returning one vector per honest identity, the supremum of $\E\sq{\nabla F(\bar x)}$ over instances with at most $f$ faults is at least
+\[
+ \boxed{\displaystyle \frac{f(N-f)}{8N^2}\,\zeta^2.}
+\]
+This holds for convex differentiable losses in one dimension and noiseless oracles. The fraction is a lower-bound constant, without a claim of equality for unrestricted decentralized minimax risk.
+\end{thm}
+\begin{proof}
+Let $q=f/N$, $a=\zeta\sqrt{h_0/f}$ and $\delta=qa$. Give a special block of $f$ identities gradient $g(x)+a$ and the rest gradient $g(x)$, with
+\[
+ g(x)=-\delta/2+L\min(x,0)+L\max(x-R,0),\quad R>0 .
+\]
+Integrating gives convex $L$-smooth coercive losses. Consider the all-honest world, world $A$ excluding the special block, and worlds $B$ excluding any $f$ ordinary identities. Excluded identities simulate their assigned roles as before. The corresponding special proportions are $q,0,f/h_0$. For each proportion $s$, the variance $s(1-s)a^2\le(f/h_0)a^2=\zeta^2$.
+
+Write $y,y_A,y_B$ for the corresponding output averages on a fixed tape. Let $\langle\cdot\rangle_B$ average uniformly over the $B$ worlds. Then
+\[
+ y=q y_A+(1-q)\langle y_B\rangle_B.
+\]
+Indeed, each special output has coefficient $(1-q)/h_0=1/N$. Each ordinary output has coefficient $q/h_0+(1-q)(h_0-f)/h_0^2=1/N$.
+
+Let $r$ be the largest expected squared gradient in these worlds. On $\{y\ge0\}$ the all-honest derivative is at least $\delta/2$. On $\{y_A\le R\}$ the derivative in $A$ is at most $-\delta/2$. The union has probability at most $8r/\delta^2$. On its complement, $\langle y_B\rangle_B<-qR/(1-q)$. For $s=f/h_0$, the negative part of $g(x)+sa$ dominates $(-Lx-sa)_+$ everywhere. Jensen's inequality for its squared hinge lower bound gives conditional tape-wise average squared derivative at least $K^2$, where $K=LqR/(1-q)-sa>0$ for large $R$. Thus
+\[
+ r\ge (1-8r/\delta^2)K^2,\qquad
+ r\ge(8/\delta^2+1/K^2)^{-1}.
+\]
+Take the supremum over finite $R$. Since $\delta^2=q(1-q)\zeta^2$, this proves the result.
+\end{proof}
+
+\page{What changes when the count is public?}
+The previous proof uses both zero and $f$ faults. The next one keeps the count fixed and uses a finite plateau. This also shows that vanishing risk cannot hold simultaneously on all instances of the fixed finite family.
+
+\begin{thm}[Exactly $f$ faults]\label{fixed}
+If $2\le f<N/2$ and the protocol knows the exact count, the worst expected squared derivative at the honest average is at least
+\[
+                 \frac{\lfloor f/2\rfloor}{32(N-f)}\,\zeta^2 .
+\]
+\end{thm}
+\begin{proof}
+Let $u=\lfloor f/2\rfloor$. Keep $h_0-2u$ identities always honest. Use two pairs of blocks, each block of size $u$, and $f-2u$ always faulty fillers. These sizes sum to $N$. In each pair exactly one block is honest. Label the four worlds $ij\in\{0,1\}^2$ by the chosen blocks. All identities follow the same assigned behavior across worlds.
+
+Use the preceding $g$ with $a=\zeta\sqrt{h_0/(2u)}$, $\delta=ua/h_0$ and $R=3\delta/L$. Blocks labeled one add $a$ to their derivative. The other identities use $g$. The honest derivative in world $ij$ is $g(x)+(i+j)\delta$. The shifted proportion is at most $2u/h_0$, giving variance at most $\zeta^2$.
+
+On every coupled tape the averages satisfy $y_{00}+y_{11}=y_{01}+y_{10}$ by counting each block. If $y_{00}\le R$, world $00$ has absolute derivative at least $\delta/2$. If either $y_{01}$ or $y_{10}$ is nonnegative, that world pays at least $\delta/2$ in absolute derivative. Otherwise $y_{11}<-R$ and its derivative is less than $-3\delta+3\delta/2$. Thus the sum of four squared derivatives is at least $\delta^2/4$ pointwise. Taking expectations and dividing by four gives the claim.
+\end{proof}
+
+\head{Quantifiers and a boundary case.}
+Both arguments apply at a fixed horizon or a shared independently sampled round, including permutation-invariant algorithms. For Theorem~\ref{average}, fixing any sufficiently large finite $R$ already gives a strictly positive simultaneous obstruction for every horizon. A single world need not be worst at every horizon. Restricting placements, promising extra trusted information, or imposing a specified small initial gap changes the minimax class.
+
+For exactly one known fault, a common list of loss descriptions illustrates why the four-world construction matters. Given any desired leave-one-out points $z_i$, prescribe node outputs $x_i=\sum_j z_j-(N-1)z_i$. Summing over $j\ne i$ gives $(N-1)z_i$. Thus the evaluator can recover every target average from this one output list. This example assumes full common information. We do not infer the fixed-one-fault theorem from the unknown-count result.
+
+\page{Local replacement and mean accuracy}
+A receiver has $m$ slots including itself, with $b$ faulty, $s=m-b$ honest. Write $\mu$ and $V$ for the honest mean and mean squared distance from it. For $2k<m$, $\TM_k$ removes $k$ entries per tail independently in each coordinate and averages the rest. Breakdown here means that with bounded honest data an adversary can force unbounded output.
+
+\begin{thm}[Exact trimming coefficient]\label{trim}
+If $b\le k$, then
+\[
+ \sq{\TM_k-\mu}\le \frac{k}{s-k}V .
+\]
+The coefficient is attained for $k>0$. Breakdown starts at $b=k+1$. For a budget $k$, the worst-case coefficient $k/(m-2k)$ is minimax over unrestricted estimators of the honest mean from an unlabeled list.
+\end{thm}
+\begin{proof}
+In one coordinate sort the honest values $v_1\le\cdots\le v_s$. Monotonicity of order statistics places the trimmed value between the results of sending every bad value to either infinity. At the upper extreme it averages $v_{k+1},\ldots,v_{m-k}$, at most the mean of the top $s-k$ values. The lower extreme is at least the mean of the bottom $s-k$. If a subset of size $s-k$ has mean $\mu+d$, its complement has mean $\mu-(s-k)d/k$ for $k>0$. Jensen's inequality on both groups gives
+\[
+ V\ge [(s-k)d^2+k((s-k)d/k)^2]/s=(s-k)d^2/k
+\]
+in that coordinate. Sum the coordinate inequalities. At $k=0$ the mean is exact. With $k$ honest zeros, $s-k$ honest ones and $b$ reports above one, the output is one and equality holds. More than $k$ equal reports tending to positive infinity leave at least one unbounded entry. Finally use Theorem~\ref{common}'s two possible honest lists with $N=m,f=k$, at zero. This last minimax comparison assumes no trusted label. A receiver's own slot can be placed in the shared core.
+\end{proof}
+
+\head{Geometric median.}
+Let $z$ minimize the sum of distances. Comparison to any $w$ and the reverse triangle inequality give $(m-2b)\norm{z-w}\le2\sum_{\rm honest}\norm{v_j-w}$. Thus all minimizers stay bounded when $2b<m$. Above half, coincident bad points force their location by the same inequality with roles reversed. At equality two equal piles have the entire segment as minimizers, so a guarantee for every selection fails. More generally an untrusted unlabeled list with two disjoint candidate honest halves cannot identify even a zero-variance mean. Even without faults, on a triangle with gradients $x,x,x-3$, the half-relaxed median of proposals from zero keeps the first two nodes at zero. For $0<\eta<1$ the third obeys $x_3^+=((1-\eta)x_3+3\eta)/2$, so $\bar x\to\eta/(1+\eta)$ and the mean gradient tends to $-1/(1+\eta)$.
+
+\page{A local variance budget for gossip}
+Use an undirected $\Delta$-regular graph with $m=\Delta+1$. Let $b_i$ count faulty slots at honest $i$, $\alpha_{\rm loc}=\max_{i\in H} b_i/m$, and let $k\ge\max_i b_i$ be a certified budget. Write $a=k/m<1/2$. For honest proposals $Y=(y_i)$, replace each faulty slot at $i$ by $y_i$ for analysis only. The resulting row mean is $w_i=(WY)_i$, with honest off-diagonal edge weights $1/m$ and diagonal $(1+b_i)/m$. This symmetric stochastic matrix preserves the honest average. Define
+\[
+ E_i=\frac1m\left(\sum_{j\text{ honest in row }i}\sq{y_j-w_i}+b_i\sq{y_i-w_i}\right).
+\]
+The padded list need never be computed. A row rule $A_i$ has budget $c$ if $\sq{A_i-w_i}\le c E_i$ for every attack.
+
+\begin{lem}[Reflected row bounds]\label{row}
+Trimming admits $c_T=2k/(m-2k)$. For a second rule, center the received list at $z=\TM_k$. Let $r$ be the $(m-2k)$th smallest received distance to $z$. Project each report onto the closed ball of radius $r$ about $z$, then average all $m$ projections. This rule admits $c_C=3k/(m-2k)$ and breaks down at $k+1$ replacements.
+\end{lem}
+\begin{proof}
+In one coordinate the trimmed mean lies between the means of the smallest and largest $m-2k$ honest entries by the extreme-report argument. Both subsets belong to the padded list. Apply the subset inequality of Theorem~\ref{trim} to that list, deleting $2k$ entries, then sum coordinates. The bound can be attained with $b_i=k$, $k$ honest zeros including self, $m-2k$ honest ones and high corrupt reports.
+
+For clipping, write $d_j=\norm{y_j-z}$ for honest distances. The triangle inequality bounds $m\norm{A_i-w_i}$ by
+\[
+ \sum_{\rm honest}(d_j-r)_+ + b_i r+b_i\norm{y_i-z}.
+\]
+At most $2k$ honest distances exceed $r$, and at least $2k+1-b_i\ge b_i$ are at least $r$. The first two terms thus cost at most the sum of the largest $\min(2k,m-b_i)$ honest distances. Indeed, if fewer than $b_i$ exceed $r$, include enough ties to pay the balance. Add the $b_i$ padded distances. Cauchy--Schwarz bounds the square of the resulting sum by $3k\,m(E_i+\sq{z-w_i})$. Divide by $m^2$ and use $1+c_T=m/(m-2k)$.
+
+With honest zeros and $b_i>k$ copies of $M>0$, the center is a positive fixed fraction of $M$. Each projected bad report is at least the center and all projections are nonnegative. This proves breakdown. For $k=0$ the rule is the mean.
+\end{proof}
+
+\page{Other centers and iterative deletion}
+The preceding proof permits two useful variations. They clarify which parts of the guarantee depend on the center or the order of deletion. These are analytical comparisons outside the experimental sweep.
+
+\head{Geometric-median center.}
+For any exact geometric median $z$, the comparison on page~\pageref{trim} at $w_i$ and Cauchy--Schwarz give $\sq{z-w_i}\le4E_i/(1-2a)^2$. Apply the same rank-based ball projection as in Lemma~\ref{row}. Its proof up to the substitution of $c_T$ gives the valid row budget
+\[
+ c_{\rm GC}=3a\left(1+\frac{4}{(1-2a)^2}\right).
+\]
+This postprocessing recovers a mean when $k=0$ and gives order $a$ for small $a$. A median used alone lacks this property. The bound assumes an exact center. A fixed number of numerical iterations requires a separate residual bound.
+
+\begin{prop}[Farthest-point deletion]\label{faba}
+Repeatedly compute the arithmetic mean of the remaining reports and remove a farthest report, breaking ties arbitrarily. Return the mean after $k$ deletions. For $2k<m$ this FABA rule~\cite{faba} breaks down at $b=k+1$. For $a<1/3$ it admits the row budget
+\[
+ c_{\rm F}=\left(\frac{\sqrt{2a}+\sqrt a+
+                  2(a+a\sqrt a)/(1-3a)}{1-a}\right)^2.
+\]
+\end{prop}
+\begin{proof}
+Center at $w_i$. Write $b=b_i$, $E=E_i$ and suppose $b\le k$. If an honest report of norm $d$ is deleted after $j$ deletions, denote the current mean norm by $M$ and the current bad count by $b'$. By the farthest rule every remaining bad norm is at most $d+2M$. Honest norms sum to at most $m\sqrt E$ by Cauchy--Schwarz. Consequently
+\[
+          (m-j-2b')M\le m\sqrt E+b'd.
+\]
+At the first honest deletion $j=b-b'$, so the coefficient is at least $m-2b>0$. This bounds all surviving bad reports for bounded honest data. If there is no honest deletion, no bad report survives. For $b>k$, copies of an arbitrarily large positive scalar among zeros leave at least $b-k$ such copies.
+
+For the quantitative bound let $u$ bad reports survive and $\ell=k-b+u$ honest reports be deleted. At every honest deletion $m-j-2b'\ge m-3k$. For $\ell>0$, choose the deleted honest report of smallest norm, so $d\le\sqrt{mE/\ell}$. Then $ud\le m\sqrt{aE}$ since $u\le\ell$ and $u\le k$. All surviving bad reports were present there. Their norm sum is at most $ud+2u(\sqrt E+ad)/(1-3a)$. The surviving honest sum is the negative of the deleted honest and padded sum, of norm at most $\sqrt{(\ell+b)mE}\le m\sqrt{2aE}$. Divide by $m-k$ and square. If $\ell=0$, the bad contribution vanishes and the same estimate holds.
+\end{proof}
+
+\page{An exact graph test for trimmed consensus}
+Consider repeated communication without gradients. Each honest node keeps half its own value and takes half the row aggregation,
+\[
+                x_i^+=\tfrac12(x_i+A_i(X)).
+\]
+A graph is $r$-robust if for every two disjoint nonempty vertex subsets, at least one contains a vertex with at least $r$ neighbors outside its own subset. Apply this definition to the graph induced by $H$. Self loops do not affect the test.
+
+\begin{thm}[Fixed placement]\label{graph}
+Under $b_i\le k$ and $m>2k$, the above trimmed iteration reaches asymptotic agreement for all initial states and all equivocations if and only if the honest graph is $(k+1)$-robust. For an unknown placement this must hold for each allowed placement. A sufficient full-graph condition is $(2k+1)$-robustness with the same local fault cap.
+\end{thm}
+\begin{proof}
+Analyze one coordinate. All retained entries are within the current honest range, since all entries strictly outside it are trimmed. Thus the range is nested. If robustness fails, choose two disjoint sets with at most $k$ honest outside neighbors per member. Initialize them at zero and one and all others in $[0,1]$. Faulty senders echo the respective endpoint to these sets. At most $k$ entries differ in each such row, all on one side. Trimming freezes both sets indefinitely.
+
+Conversely, let an initial interval be $[l,u]$ of positive width $D$. Put $\rho=1/[2(m-2k)]$, $\epsilon_j=\rho^jD/2$. At step $j$ mark nodes strictly below $l+\epsilon_j$ or strictly above $u-\epsilon_j$ as low or high, respectively. A node outside either marked set stays outside that set next step because it retains half its value and $\rho\le1/2$.
+
+While both sets are nonempty, some member has at least $k+1$ honest neighbors outside its set. For a low member at least $k+1$ inputs are at least $l+\epsilon_j$. After removing the largest $k$, at least one such input remains, and the largest remaining value survives the bottom trim since $m>2k$. Its weight is at least $\rho$, forcing exit at the next step. The high case reverses signs. Hence within $h$ steps some set is empty and the interval contracts by a factor at most $1-\rho^h/2$. Repeating proves agreement by nested intervals. There are finitely many coordinates. Finally at most $k$ outside neighbors of an honest vertex can be faulty, giving the stated sufficient condition.
+\end{proof}
+
+Two four-cliques joined by a perfect matching have a positive honest gap and no faults. With $k=1$ they freeze opposite endpoints. Even a connected graph with strict honest majorities can therefore fail the test. This criterion concerns asymptotic agreement. A quantitative optimization bound also needs control of the displacement of the average.
+
+\page{From local errors to network drift}
+Use $\norm{X}_H^2=h^{-1}\sum_i\sq{x_i}$ on honest arrays. Let $J$ average rows, $D(X)=\norm{(I-J)X}_H$, $\lambda=\norm{W-J}_2$, $p_H=1-\lambda>0$ and $P=1-\lambda^2$. Define
+\[
+ \gamma=1-c-2\lambda\sqrt{c/P}.
+\]
+Positivity is equivalent to $c<p_H/(2-p_H)$ by solving the quadratic in $\sqrt c$. This is a sufficient spectral certificate. It need not characterize all stable networks.
+
+\begin{lem}[Dissipation]\label{energy}
+Let $X^+=(Y+A(Y))/2$ and $E=h^{-1}\sum_i E_i$. For $\gamma>0$,
+\begin{align}
+ E&=D(Y)^2-D(WY)^2\ge P D(Y)^2,\nonumber\\
+ D(X^+)^2&\le D(Y)^2-\tfrac{\gamma}{2} E,\qquad
+ \sq{\bar x^+-\bar y}\le c E/4 .\label{energyineq}
+\end{align}
+\end{lem}
+\begin{proof}
+Expand the row variances. Column sums of $W$ equal one, so the average second moment before subtracting row means is $\norm{Y}_H^2$. Subtract $\norm{WY}_H^2$ and cancel the common squared mean. The spectral norm on centered arrays gives $D(WY)\le\lambda D(Y)$. Write $A=WY+e$. The row bound gives $\norm{e}_H^2\le cE$. Hence
+\[
+ D(A)^2\le D(WY)^2+2D(WY)\sqrt{cE}+cE
+ \le D(Y)^2-\gamma E .
+\]
+Convexity of squared norm after centering proves the relaxed inequality. The mean change is $\bar e/2$, so Jensen gives the final bound.
+\end{proof}
+
+\head{Accumulation over training.}
+Let $Y_t=X_t-\eta M_t$, where $M_t$ is any array of directions. Denote root mean squares over $0\le t<T$ and randomness by $\|\cdot\|_T$. Set $U=\|\sqrt{E_t}\|_T$, $M=\|D(M_t)\|_T$ and $D_x=\|D(X_t)\|_T$. Summing \eqref{energyineq}, $D(X_0)=0$ and $D(X_T)^2\ge0$ give
+\[
+ \tfrac{\gamma}{2}U^2\le\|D(Y_t)\|_T^2-D_x^2
+ \le 2\eta\|D(Y_t)\|_T M\le 2\eta UM/\sqrt P .
+\]
+The middle bound expands $X_t=Y_t+\eta M_t$ and drops a nonpositive square. Thus $U\le4\eta M/(\gamma\sqrt P)$, also valid for $U=0$. With $d_t=(\bar x_{t+1}-\bar y_t)/\eta$ this implies
+\begin{equation}
+ D_x\le \frac{4\eta M}{\gamma P},\qquad
+ \|d_t\|_T\le\frac{2\sqrt c}{\gamma\sqrt P}M .\label{drift}
+\end{equation}
+This amortization avoids paying an inverse squared gap in the leading squared drift bound when $\gamma$ is bounded away from zero.
+
+\page{Momentum with a moving query}
+Each honest agent forms $m_{it}=\beta m_{i,t-1}+(1-\beta)g_{it}$ with $m_{i,-1}=0$, $0\le\beta<1$. It sends $y_{it}=x_{it}-\eta m_{it}$ and updates by the half-relaxed rule of Lemma~\ref{energy}. $M_t$ stacks the $m_{it}$. This is normalized Polyak momentum. Set
+\[
+ v=\frac{1-\beta}{1+\beta}\frac{\sigma^2}{B},\qquad
+ A_*=\frac{4L\eta}{\gamma P}+\frac{2\sqrt c}{\gamma\sqrt P},
+ \qquad G_t=\nabla F(\bar x_t),\quad \mathcal D=F(0)-F_*.
+\]
+\begin{thm}[Finite-time stationarity]\label{opt}
+Under \eqref{model}, the stated oracle assumptions, a row budget with $\gamma>0$ and $0<L\eta\le\min\{\gamma P/8,(1-\beta)/3\}$,
+\begin{equation}
+ \frac1T\sum_{t<T}\E\sq{G_t}
+ \le \frac{2\mathcal D}{\eta T}
+ +32 A_*^2(\zeta^2+v)+\frac{4v}{h}
+ +\frac{4\beta^2\sq{G_0}}{T(1-\beta^2)} .\label{rate}
+\end{equation}
+\end{thm}
+\begin{proof}
+The filtered noise $n_{it}=(1-\beta)\sum_{j=0}^t\beta^j\xi_{i,t-j}$ has second moment at most $v(1-\beta^{2t+2})$. Indeed cross-time inner products have expectation zero by conditioning on the later history, and summing the squared weights gives the expression. Equality holds for full conditional variance. The averaged noise has the same bound divided by $h$ by cross-node uncorrelatedness.
+
+The filter has norm at most one on time root mean squares. Extend sequences by zeros before time zero and apply the triangle inequality to weighted shifts, each of norm at most the original, with sum of weights at most one. Centering is an orthogonal projection. The disagreement of exact gradients at $X_t$ is bounded by $\zeta+LD(X_t)$ by inserting gradients at $\bar x_t$. Consequently
+\[
+ M\le \zeta+LD_x+\sqrt v\le\zeta+\tfrac12 M+\sqrt v,
+ \qquad M\le 2(\zeta+\sqrt v).
+\]
+Let $u_t=(\bar x_t-\bar x_{t+1})/\eta=\bar m_t-d_t$. Averaging exact gradients at different points contributes at most $LD_x$ after filtering by Jensen and the filter bound. For the filter $s_t$ of $G_t$ itself, direct substitution gives
+\[
+ s_t-G_t=-\beta^{t+1}G_0+\sum_{j=1}^t\beta^{t-j+1}(G_{j-1}-G_j).
+\]
+The first term has time norm at most $b_0=\beta\norm{G_0}/\sqrt{T(1-\beta^2)}$. The second has norm at most $\ell\|u_t\|_T$, where $\ell=L\eta\beta/(1-\beta)$, by smoothness and the sum of the shifted weights.
+
+\renewcommand{\qedsymbol}{}
+\end{proof}
+
+
+\page{Descent and design choices}
+\noindent\textit{Completion of the proof of Theorem~\ref{opt}.}
+Combining the four contributions with \eqref{drift} yields
+\[
+ \|u_t-G_t\|_T\le A_*M+\sqrt{v/h}+b_0+\ell\|u_t\|_T .
+\]
+Smoothness, obtained by integrating the directional derivative along the update segment, gives $F(\bar x_{t+1})\le F(\bar x_t)-\eta\langle G_t,u_t\rangle+L\eta^2\sq{u_t}/2$. Substitute $2\langle G_t,u_t\rangle=\sq{G_t}+\sq{u_t}-\sq{G_t-u_t}$ and telescope. Thus
+\[
+ \|G_t\|_T^2+(1-L\eta)\|u_t\|_T^2
+ \le 2\mathcal D/(\eta T)+\|u_t-G_t\|_T^2.
+\]
+Square the four-term bound using Cauchy--Schwarz. Since $4\ell^2\le4/9<1-L\eta$ and $M^2\le8(\zeta^2+v)$, absorption proves \eqref{rate}.\hfill$\square$
+
+\head{Interpretation.}
+The noise coefficient is exact for the filtered martingale component. Adaptive perturbations need not be martingales. A persistent offset passes through with gain $1-\beta^{t+1}$, approaching one. Moreover, the lower bounds used no noise. Momentum therefore cannot erase the worst-case heterogeneity obstruction. Its lag and startup costs constrain the step and horizon.
+
+Since $A_*^2\le32(L\eta)^2/(\gamma P)^2+8c/(\gamma^2 P)$, fixed positive gap and margin yield a floor of order $(a+(L\eta)^2)(\zeta^2+v)+v/h$. For tight budgets $a=\alpha_{\rm loc}$ comparable to $\alpha$ and $L\eta=O(\sqrt a)$, the heterogeneity dependence matches Theorem~\ref{average} in order on classes containing its placements. For fixed certified graph and batch, setting $1-\beta=T^{-1/2}$ and $L\eta=\min(\gamma P/8,T^{-1/2}/3)$ leaves a heterogeneity term plus $O(T^{-1/2})$ by substitution.
+
+\head{A reproducible prescription.}
+Use the smallest certified integer cap $k$ on local corruptions, or $f$ if only a global cap is known. For a guaranteed gap $p>0$, choose $C=2$ for trimming or $3$ for clipping. The least integer degree meeting the strict spectral inequality at that gap is
+\[
+ \Delta_{\min}=\left\lfloor 2k+Ck(2-p)/p\right\rfloor .
+\]
+Indeed $m=\Delta+1$ must strictly exceed the quantity inside the floor. Check graph feasibility and recompute the gap guarantee for that degree. For full-graph absolute gap $p_0$, one valid $p$ is $p_0-k/m$ when positive. Extend a centered honest vector by zeros. Its Rayleigh quotient changes from that of the full uniform matrix only by the diagonal correction of size at most $k/m$.
+
+For target filtered variance $\nu>0$ and batch budget $B_0\ge1$, set $\beta=\max(0,(\sigma^2-B_0\nu)/(\sigma^2+B_0\nu))$, then $B=\max(1,\lceil(1-\beta)\sigma^2/((1+\beta)\nu)\rceil)$. Use $\eta=L^{-1}\min(\gamma P/8,(1-\beta)/3,T^{-1/2})$ with conservative gap values. These choices suffice without identifying faulty neighbors.
+
+\page{From-zero experiments}
+We use four-output constant regression with a periodic penalty. At honest node $i$ the population loss, up to a constant, is
+\[
+ F_i(x)=\tfrac12\sq{x-\theta-\zeta a_i}
+ +1.2\sum_{\ell=1}^4(1-\cos x_\ell),\qquad
+ \theta=(2.5,-2,1.5,-1).
+\]
+Center independent standard Gaussian vectors across honest nodes and normalize their joint root mean square norm to one to obtain $a_i$. Labels have mean $\theta+\zeta a_i$ and independent noise $\pm0.4$ in each coordinate. Thus $L=2.2$, minimum possible curvature is $-0.2$, heterogeneity is exactly $\zeta^2$, and $\sigma^2=0.64$. No pretrained weights or external data are used.
+
+On $\mathbb Z_{40}$ connect offsets $\pm\{5,6,9,14,16,18,19\}$. Mark $i$ faulty if $(if\bmod 40)<f$ for $f=0,1,2,4,8$. The resulting local caps are $0,1,2,3,5$. We supply these caps to both robust rules. For $\zeta^2=0,0.25,1$ use three paired seeds, $T=240$, $B=8$ and $\eta=0.0175$. Only momentum clipping sets $\beta=0.85$. All methods use half relaxation. The geometric median baseline uses 24 inverse-distance iterations initialized at the mean, replacing distance $d$ by $\sqrt{d^2+10^{-20}}$.
+
+\head{Attacks.}
+Let $G=\nabla F(\bar x)$, $s_y$ be coordinatewise population standard deviations of proposals, and bars average honest values. Every bad slot at $i$ sends one of the following vectors. The ALIE and inner-product manipulations adapt ideas from \cite{alie,ipm} to model messages.
+\begin{align*}
+ \text{Sign reversal}&\quad x_i+8\eta m_i,&
+ \text{IPM}&\quad \bar x+80\eta\bar m,\\
+ \text{ALIE-style}&\quad\bar y+1.5s_y\odot\operatorname{sign}(G),&
+ \text{Drift}&\quad x_i+4(1+\max_j\norm{x_j})\frac{G}{\max(\norm G,10^{-16})}.
+\end{align*}
+\begin{figure}[h!]
+\centering
+\includegraphics[width=.94\linewidth]{../figures/paths.pdf}
+\caption{Honest-average stationarity for $f=4$ and $\zeta^2=1$. Lines show seed medians every four updates, shading the range. Vertical scales differ. IPM and drift destabilize ordinary averaging, while the smaller ALIE-style displacement can survive trimming.}
+\end{figure}
+
+\page{Results and limits of inference}
+We record $\sq{\nabla F(\bar x_t)}$ after each update. The table reports the median across three seeds of each seed's mean over $t=201,\ldots,240$. There are 255 settings and 765 trajectories, counting the fault-free baseline once per method and spread. Tail statistics describe the experiment. Theorem~\ref{opt} instead controls an expectation averaged from round zero.
+
+\begin{table}[h!]
+\centering\small
+\caption{Tail squared gradient at $f=4$, $\zeta^2=1$. Smaller is better.}
+\medskip
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Attack & Mean & Trim & Geo. median & Clip & Clip with momentum\\
+\midrule
+Sign reversal & $0.0303$ & $0.00170$ & $0.00146$ & $0.00102$ & $0.00114$\\
+ALIE-style & $0.0273$ & $0.0343$ & $0.0204$ & $0.0268$ & $0.0253$\\
+IPM & $2.13{\times}10^{11}$ & $0.0380$ & $0.0321$ & $0.0306$ & $0.0305$\\
+Drift & $3.42{\times}10^{48}$ & $0.0381$ & $0.0337$ & $0.0314$ & $0.0302$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=.94\linewidth]{../figures/spread.pdf}
+\caption{Drift attack with increasing heterogeneity. Each point is a three-seed median of tail averages. The ordinary mean is omitted to keep the robust curves legible. The zero-fault point has no attack.}
+\end{figure}
+
+\head{When filtering helps.}
+At four faults under drift, momentum lowers clipping error from $9.93\times10^{-4}$ to $2.20\times10^{-4}$ for homogeneous losses, but only from $0.0314$ to $0.0302$ at unit heterogeneity. At two faults and unit heterogeneity it raises the same error from $0.00796$ to $0.0108$. The exact steady noise factor $3/37$ does not predict a ratio of training losses.
+
+\head{Certificate audit.}
+For one fault, $p_H=0.65505$ and $\gamma$ is $0.55786$ for trimming and $0.41614$ for clipping. Both satisfy the step test. At two faults trimming still contracts, but requires $\eta\le0.00719$ by our bound. Clipping loses its certificate. At four and eight faults neither certificate holds. The stable robust traces there are empirical observations. Three seeds and a fixed topology do not support population rankings.
+
+\page{Scope and reproducibility}
+The local replacement threshold concerns a single row. One excess corrupt slot can force an arbitrarily large value at the next update. On scalar unit-curvature quadratics with $0<\eta<1$ and no momentum, attacks sending increasing positive numbers to such a row with all states initially zero can also drive the average to infinity. To see this, take all honest gradients equal to $x$. Proposals remain nonnegative. For trimming at least one unbounded report survives when the reports exceed all proposals. For the clipping rule its center then grows at least as fast as that report divided by $m-2k$, and the bad projections are at least the center. Taking reports larger than the current maximum plus the round index suffices. Other rows stay nonnegative under nonnegative messages.
+
+The model excludes changing identities, delayed links and adversarial noise inside trusted samples. The upper bound uses regular graphs. A degree alone cannot certify mixing. The sample task is a low-dimensional nonconvex test with known population gradients. It does not establish performance on large neural networks. The rank-based projection differs from self-centered ClippedGossip. Its constants cannot be transferred to a different center without bounding that center.
+
+The supplement checks 7,276 exact scalar extreme cases, the two lower-bound scalings and the graph energy inequalities on 1,000 rule/trial pairs. A simulation of 80,000 independent length-50 sign streams gives filtered second moment $0.08123$ versus limiting $3/37\approx0.08108$. These checks help detect implementation mistakes. The proofs carry the universal quantifiers.
+
+\begingroup
+\fontsize{9.5}{11}\selectfont
+\begin{thebibliography}{99}
+\setlength\itemsep{1pt}\setlength\parskip{0pt}\setlength\parsep{0pt}
+\bibitem{yin} D. Yin et al. \refurl{https://proceedings.mlr.press/v80/yin18a.html}{Byzantine-Robust Distributed Learning: Towards Optimal Statistical Rates}. ICML, 2018.
+\bibitem{bul} E.-M. El-Mhamdi, R. Guerraoui and S. Rouault. \refurl{https://proceedings.mlr.press/v80/mhamdi18a.html}{The Hidden Vulnerability of Distributed Learning in Byzantium}. ICML, 2018.
+\bibitem{hist} S. P. Karimireddy, L. He and M. Jaggi. \refurl{https://proceedings.mlr.press/v139/karimireddy21a.html}{Learning from History for Byzantine Robust Optimization}. ICML, 2021.
+\bibitem{buck} S. P. Karimireddy, L. He and M. Jaggi. \refurl{https://arxiv.org/abs/2006.09365}{Byzantine-Robust Learning on Heterogeneous Datasets via Bucketing}. ICLR, 2022.
+\bibitem{mom} S. Farhadkhani et al. \refurl{https://proceedings.mlr.press/v162/farhadkhani22a.html}{Byzantine Machine Learning Made Easy by Resilient Averaging of Momentums}. ICML, 2022.
+\bibitem{mix} Y. Allouah et al. \refurl{https://proceedings.mlr.press/v206/allouah23a.html}{Fixing by Mixing: A Recipe for Optimal Byzantine ML under Heterogeneity}. AISTATS, 2023.
+\bibitem{bare} G. Bareilles. \refurl{https://indico.math.cnrs.fr/event/16701/}{Byzantine machine learning: exact robustness coefficients of aggregation rules, and their limits}. Seminar abstract, Toulouse, October 2026.
+\bibitem{rob} H. J. LeBlanc et al. \refurl{https://engineering.purdue.edu/~sundara2/papers/journals/JSAC_robust_consensus.pdf}{Resilient Asymptotic Consensus in Robust Networks}. IEEE JSAC 31, 2013.
+\bibitem{vaid} N. Vaidya, L. Tseng and G. Liang. \refurl{https://arxiv.org/abs/1201.4183}{Iterative Approximate Byzantine Consensus in Arbitrary Directed Graphs}. arXiv:1201.4183, 2012.
+\bibitem{he} L. He, S. P. Karimireddy and M. Jaggi. \refurl{https://arxiv.org/abs/2202.01545}{Byzantine-Robust Decentralized Learning via ClippedGossip}. arXiv:2202.01545, 2022.
+\bibitem{gau} R. Gaucher, A. Dieuleveut and H. Hendrikx. \refurl{https://proceedings.mlr.press/v267/gaucher25a.html}{Unified Breakdown Analysis for Byzantine Robust Gossip}. ICML, 2025.
+\bibitem{alie} M. Baruch, G. Baruch and Y. Goldberg. \refurl{https://arxiv.org/abs/1902.06156}{A Little Is Enough: Circumventing Defenses for Distributed Learning}. NeurIPS, 2019.
+\bibitem{ipm} C. Xie, S. Koyejo and I. Gupta. \refurl{https://arxiv.org/abs/1903.03936}{Fall of Empires: Breaking Byzantine-tolerant SGD by Inner Product Manipulation}. arXiv:1903.03936, 2019.
+\bibitem{faba} Q. Xia et al. \refurl{https://ijcai.org/proceedings/2019/670}{FABA: An Algorithm for Fast Aggregation against Byzantine Attacks in Distributed Neural Networks}. IJCAI, 2019.
+\end{thebibliography}
+\endgroup
+\end{document}
